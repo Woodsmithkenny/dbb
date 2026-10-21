@@ -673,11 +673,18 @@
                           "description": "Unix command to execute"
                         },
                         "options": {
-                          "type": "array",
-                          "description": "Unix options",
-                          "items": {
+                          "if": { "type": ["string"] },
+                          "then": {
                             "type": "string",
-                            "description": "Unix option"
+                            "description": "Reference to a variable containing a list of unix options"
+                          },
+                          "else": {
+                            "type": "array",
+                            "description": "Unix options",
+                            "items": {
+                              "type": "string",
+                              "description": "Unix option"
+                            }
                           }
                         },
                         "log": {
@@ -840,7 +847,10 @@
     },
     "logMode": {
       "type": "string",
-      "description": "The CopyMode for the copied log file"
+      "description": "The CopyMode for the copied log file",
+      "enum": [
+        "TEXT", "ASA_TEXT", "BINARY", "VB_BINARY", "LOAD"
+      ]
     },
     "scan": {
       "type": ["boolean", "string"],

@@ -164,6 +164,7 @@ CLI parameter | Description
 -r `<repoURL>` | **Git repository URL**, can either be SSH or HTTPS-based. Example: `-r git@github.com:Organization/MortgageApplication.git`
 -b `<branch>` | **Git branch** that should be checked out. Example: `-b main`
 -a `<application>` | (Optional) **Application name** to specify the directory into which git will clone. This is required for instance in the scenario if the repository name differs from the application name that is used in the build phase. Example: `-a CBSA`.
+-c `<http extra header parms>` | (Optional) **http extra header parms** passed from the pipeline orchestrator that are added to the `-c http.extraHeader` option. This can be used to pass in an authentication token.
 
 **Dealing with private repositories**
 
@@ -274,6 +275,130 @@ baselines:
   buildid: "build-7656"
 ```
 
+### zBuilder.sh for DBB zBuilder
+
+This script implements the invocation of the [zBuilder](https://www.ibm.com/docs/en/dbb/3.0?topic=building-zos-applications-zbuilder) framework.
+
+By design, the script implements the recommended working practice. It makes use of the [baselineRef sub-option](https://github.com/IBM/dbb-zappbuild/blob/documentation-review/docs/BUILD.md#perform-impact-build-by-providing-baseline-reference-for-the-analysis-of-changed-files) provided by zBuilder build lifecycles to set the baseline Git hash. This is used to identify all the committed changes for the upcoming deliverable (that can be a planned release, a emergency fix, or a significant development initiative)
+
+The computation of the build configuration is performed by the [dbbzBuilderUtils.sh](utilities/dbbzBuilderUtils.sh) script. It leverages the [application baseline configuration](samples/baselineReference.config) file which is expected to be present in the `application-conf` directory in order to compute the baseline reference.
+
+#### Invocation
+
+The `zBuilder.sh` script can be invoked as follows:
+
+```
+zBuilder.sh -w MortApp/main/build-1 -a MortgageApplication -b main -p build
+```
+
+On purpose, it accepts the same input arguments as dbbBuild.sh.
+
+CLI parameter | Description
+---------- | ----------------------------------------------------------------------------------------
+-w `<workspace>` | **Workspace directory**, an absolute or relative path that represents unique directory for this pipeline definition, that needs to be consistent through multiple steps.
+-a `<application>` | **Application name** to be built, which is passed to zBuilder as the `--application` parameter.
+-b `<branch>` | **Git branch** that is built. Used to compute various build properties such as the `--hlq` and build type.
+-p `<build/release/preview>` | (Optional) **Pipeline Type** to indicate a `build` pipeline (build only with test/debug options) or a `release` pipeline (build for optimized load modules), or if it runs in `preview` mode.
+-v | (Optional) zBuilder verbose tracing flag.
+-t `<buildTypeArgument>` | (Optional) **zBuilder Build lifecycle** to override the build type, such as `full`, or `impact`. Arguments must be provided between quotes - e.g.: `-t 'full'`. Providing this parameter overrides the computation of the build type in the backend scripts. For instance can be used to initialize the DBB Metadatastore.
+-q `<hlqPrefix>` | (Optional) **HLQ prefix**. Default is retrieved from the [pipelineBackend.config](pipelineBackend.config) file, if the configuration file is not modified - the default value is set to the user executing the script.
+-i `<buildIdentifier>` | (Optional) **Build identifier** passed to the zBuilder package and publish task as `--build-id`. See [build context inputs](https://www.ibm.com/docs/en/adffz/dbb/3.0.x?topic=index-task-package#build-context-inputs).
+-r `<releaseIdentifier>` | (Optional) **Release identifier** passed to the zBuilder package and publish task as `--release-id`. See [build context inputs](https://www.ibm.com/docs/en/adffz/dbb/3.0.x?topic=index-task-package#build-context-inputs).
+-u `<artifactRepositoryUser>` | (Optional) **Artifact repository user name** for the zBuilder publish task. Overrides the `zBuilderPublishArtifactRepositoryUser` value set in [pipelineBackend.config](pipelineBackend.config). Only applies to **password-based authentication** (see [Artifact repository authentication](#artifact-repository-authentication) below).
+-s `<artifactRepositoryPasswordFile>` | (Optional) **Artifact repository password file** path for the zBuilder publish task. Overrides the `zBuilderPublishArtitfRepositoryPassword` value set in [pipelineBackend.config](pipelineBackend.config). Only applies to **password-based authentication** (see [Artifact repository authentication](#artifact-repository-authentication) below).
+
+**Pipeline type**
+
+The type of pipeline (`-p` option), is used to modify the operational behavior of the build framework on producing executables:
+* `build` configures the build options for test/debug options. This is the **default**.
+* `release` used to indicate to produce executables with the flag for performance-optimized runtime modules. This is required for the release pipelines which include release candidate packages.
+* `preview` configures the build process to execute without producing any outputs. It is used to preview what the build will do. The pipeline should not have any subsequent actions.
+
+**Artifact repository authentication**
+
+The zBuilder publish task supports two authentication modes as described in the [IBM documentation](https://www.ibm.com/docs/en/adffz/dbb/3.0.x?topic=index-task-publish#cli-authentication-options):
+
+* **Password mode** — Supply a user name (`--arid`) and a path to a password file (`--arpf`). This mode is supported by `zBuilder.sh` through the `zBuilderPublishArtifactRepositoryUser` and `zBuilderPublishArtitfRepositoryPassword` settings in [pipelineBackend.config](pipelineBackend.config), which can be overridden at invocation time with the `-u` and `-s` CLI flags.
+
+* **Token mode** — Supply an API token file (`--artf`). **This mode is not yet supported** by `zBuilder.sh`. A future update will add a corresponding `-k <tokenFile>` CLI option and the matching `artifactRepositoryToken` configuration variable.
+
+> **Note:** Credentials should never be passed as plain-text values. Use a password file or token file stored in a secured location on the z/OS system and reference the file path only.
+
+#### Output
+
+The section below contains the output that is produced by the `dbbBuild.sh` script.
+
+<details>
+  <summary>Script Output</summary>
+
+```
++ zBuilder.sh -w /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs -a MortgageApplication -b feature/74-test-zbuilder-cbs -p build
+zBuilder.sh: [INFO] DBB zBuilder Wrapper. Version=1.00
+zBuilder.sh: [INFO] Created Pipeline Log directory (/var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs). rc=0
+zBuilder.sh: [WARNING] Db2 JDBC User not set. It is recommended to use Db2 for the DBB Metadatastore.
+zBuilder.sh: [WARNING] Db2 JDBC Password file not set. It is recommended to use Db2 for the DBB Metadatastore.
+zBuilder.sh: [INFO] **************************************************************
+zBuilder.sh: [INFO] ** Started - DBB Build on HOST/USER: z/OS ZT01 05.00 02 8561/
+zBuilder.sh: [INFO] **          Workspace: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs
+zBuilder.sh: [INFO] **        Application: MortgageApplication
+zBuilder.sh: [INFO] **             Branch: feature/74-test-zbuilder-cbs
+zBuilder.sh: [INFO] **      Pipeline Type: build
+zBuilder.sh: [INFO] **    Build Lifecycle: impact --baselineRef origin/main
+zBuilder.sh: [INFO] **                HLQ: JENKINS.PIPELINE.MORTGAGE.F74
+zBuilder.sh: [INFO] **             AppDir: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication
+zBuilder.sh: [INFO] **      zBuilder Path: /var/dbb/zBuilder/build
+zBuilder.sh: [INFO] **      zBuilder Logs: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication/logs
+zBuilder.sh: [INFO] **           DBB_HOME: /usr/lpp/dbb/v3r0
+zBuilder.sh: [INFO] **      DBB JDBC USER:
+zBuilder.sh: [INFO] **  DBB JDBC Pwd File:
+zBuilder.sh: [INFO] **         DBB Logger: No
+zBuilder.sh: [INFO] **   Pipeline Log Dir: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs
+zBuilder.sh: [INFO] **************************************************************
+
+zBuilder.sh: [INFO] Invoking the zBuilder Build Framework.
+zBuilder.sh: [INFO] /usr/lpp/dbb/v3r0/bin/dbb build impact --baselineRef origin/main --hlq JENKINS.PIPELINE.MORTGAGE.F74 --log-encoding UTF-8
+IBM Dependency Based Build 3.0.0.1
+
+BUILD
+
+Lifecycle: impact
+Task: Start
+> Build start at 20241213.032138.021
+> Started by 'JENKINS' on 'ZT01'
+Task: ScannerInit
+Task: MetadataInit
+Task: ImpactAnalysis
+> Changed Files  : 2 
+> Impacted Files : 1 
+Stage: Languages
+Language: Cobol
+> Building 'MortgageApplication/cobol/epsnbrvl.cbl'
+> Building 'MortgageApplication/cobol/epscmort.cbl'
+Task: Finish
+> Build ended at 20241213.032142.021
+> Duration of build : 00 min, 04 sec
+> Total files processed : 2
+> Build Status : CLEAN
+zBuilder.sh: [INFO] Copied build logs from /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication/logs to /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs. rc=0
+zBuilder.sh: [INFO] DBB Build Complete. rc=0
+
+```  
+
+</details>
+
+#### Script utility - dbbzBuilderUtils.sh
+
+The [dbbzBuilderUtils](utilities/dbbzBuilderUtils.sh) script is a core utility script providing the `computeBuildConfiguration()` method to compute additional zBuilder CLI options and parameters according to the branch naming conventions. For instance
+
+* `build lifecycle`, such as the `impact` zAppBuild build option,
+  * the baseline reference, `--baselineRef xxx`, where *xxx* is retrieved from the baselineReference.config file for integration branches, 
+* the configured topic branch build behavior (see parameter `featureBranchBuildBehaviour` in pipelineBackend.config), that can either be configured as
+  * `merge-base` (default) for cumulative builds that include all the changes added to the feature branch that flow to the integration branch. This setting automatically computes the merge-base commit, which defines the commit when the feature branch was forked.
+  * `incremental` for standard zBuilder `--impactBuild` behavior.
+  * `cumulative` for computing all the differences between the topic branch and the integration branch by passing the `--baselineRef`. 
+<!-- flag to produce test modules (`--debug` in zAppBuild) or modules improved for performance (production runtime modules). -->
+* the `mainBuildBranch` to configure feature branch pipelines to clone the corresponding DBB dependency metadata collections by generating a config.yaml that is passed into zBuilder.
+
 ### dbbBuild.sh for zAppBuild framework
 
 This script implements the invocation of the [zAppBuild](https://github.com/IBM/dbb-zappbuild) framework. 
@@ -378,116 +503,6 @@ The [dbbBuildUtils](utilities/dbbBuildUtils.sh) script is a core utility script 
   * `cumulative` for computing all the differences between the topic branch and the integration branch by passing the `--baselineRef`. 
 * flag to produce test modules (`--debug` in zAppBuild) or modules improved for performance (production runtime modules).
 * the `mainBuildBranch` to configure feature branch pipelines to clone the corresponding DBB dependency metadata collections.
-
-### zBuilder.sh for DBB zBuilder
-
-This script implements the invocation of the [zBuilder](https://www.ibm.com/docs/en/dbb/3.0?topic=building-zos-applications-zbuilder) framework.
-
-By design, the script implements the recommended working practice. It makes use of the [baselineRef sub-option](https://github.com/IBM/dbb-zappbuild/blob/documentation-review/docs/BUILD.md#perform-impact-build-by-providing-baseline-reference-for-the-analysis-of-changed-files) provided by zBuilder build lifecycles to set the baseline Git hash. This is used to identify all the committed changes for the upcoming deliverable (that can be a planned release, a emergency fix, or a significant development initiative)
-
-The computation of the build configuration is performed by the [dbbzBuilderUtils.sh](utilities/dbbzBuilderUtils.sh) script. It leverages the [application baseline configuration](samples/baselineReference.config) file which is expected to be present in the `application-conf` directory in order to compute the baseline reference.
-
-#### Invocation
-
-The `zBuilder.sh` script can be invoked as follows:
-
-```
-zBuilder.sh -w MortApp/main/build-1 -a MortgageApplication -b main -p build
-```
-
-On purpose, it accepts the same input arguments as dbbBuild.sh.
-
-CLI parameter | Description
----------- | ----------------------------------------------------------------------------------------
--w `<workspace>` | **Workspace directory**, an absolute or relative path that represents unique directory for this pipeline definition, that needs to be consistent through multiple steps.
--a `<application>` | **Application name** to be built, which is passed to zBuilder as the `--application` parameter.
--b `<branch>` | **Git branch** that is built. Used to compute various build properties such as the `--hlq` and build type.
--p `<build/release/preview>` | (Optional) **Pipeline Type** to indicate a `build` pipeline (build only with test/debug options) or a `release` pipeline (build for optimized load modules), or if it runs in `preview` mode.
--v | (Optional) zBuilder verbose tracing flag.
--t `<buildTypeArgument>` | (Optional) **zBuilder Build lifecycle** to override the build type, such as `full`, or `impact`. Arguments must be provided between quotes - e.g.: `-t 'full'`. Providing this parameter overrides the computation of the build type in the backend scripts. For instance can be used to initialize the DBB Metadatastore. 
--q `<hlqPrefix>` |(Optional) **HLQ prefix**. Default is retrieved from the [pipelineBackend.config](pipelineBackend.config) file, if the configuration file is not modified - the default value is set to the user executing the script.
-
-**Pipeline type**
-
-The type of pipeline (`-p` option), is used to modify the operational behavior of the build framework on producing executables:
-* `build` configures the build options for test/debug options. This is the **default**.
-* `release` used to indicate to produce executables with the flag for performance-optimized runtime modules. This is required for the release pipelines which include release candidate packages.
-* `preview` configures the build process to execute without producing any outputs. It is used to preview what the build will do. The pipeline should not have any subsequent actions.
-
-#### Output
-
-The section below contains the output that is produced by the `dbbBuild.sh` script.
-
-<details>
-  <summary>Script Output</summary>
-
-```
-+ zBuilder.sh -w /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs -a MortgageApplication -b feature/74-test-zbuilder-cbs -p build
-zBuilder.sh: [INFO] DBB zBuilder Wrapper. Version=1.00
-zBuilder.sh: [INFO] Created Pipeline Log directory (/var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs). rc=0
-zBuilder.sh: [WARNING] Db2 JDBC User not set. It is recommended to use Db2 for the DBB Metadatastore.
-zBuilder.sh: [WARNING] Db2 JDBC Password file not set. It is recommended to use Db2 for the DBB Metadatastore.
-zBuilder.sh: [INFO] **************************************************************
-zBuilder.sh: [INFO] ** Started - DBB Build on HOST/USER: z/OS ZT01 05.00 02 8561/
-zBuilder.sh: [INFO] **          Workspace: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs
-zBuilder.sh: [INFO] **        Application: MortgageApplication
-zBuilder.sh: [INFO] **             Branch: feature/74-test-zbuilder-cbs
-zBuilder.sh: [INFO] **      Pipeline Type: build
-zBuilder.sh: [INFO] **    Build Lifecycle: impact --baselineRef origin/main
-zBuilder.sh: [INFO] **                HLQ: JENKINS.PIPELINE.MORTGAGE.F74
-zBuilder.sh: [INFO] **             AppDir: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication
-zBuilder.sh: [INFO] **      zBuilder Path: /var/dbb/zBuilder/build
-zBuilder.sh: [INFO] **      zBuilder Logs: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication/logs
-zBuilder.sh: [INFO] **           DBB_HOME: /usr/lpp/dbb/v3r0
-zBuilder.sh: [INFO] **      DBB JDBC USER:
-zBuilder.sh: [INFO] **  DBB JDBC Pwd File:
-zBuilder.sh: [INFO] **         DBB Logger: No
-zBuilder.sh: [INFO] **   Pipeline Log Dir: /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs
-zBuilder.sh: [INFO] **************************************************************
-
-zBuilder.sh: [INFO] Invoking the zBuilder Build Framework.
-zBuilder.sh: [INFO] /usr/lpp/dbb/v3r0/bin/dbb build impact --baselineRef origin/main --hlq JENKINS.PIPELINE.MORTGAGE.F74 --log-encoding UTF-8
-IBM Dependency Based Build 3.0.0.1
-
-BUILD
-
-Lifecycle: impact
-Task: Start
-> Build start at 20241213.032138.021
-> Started by 'JENKINS' on 'ZT01'
-Task: ScannerInit
-Task: MetadataInit
-Task: ImpactAnalysis
-> Changed Files  : 2 
-> Impacted Files : 1 
-Stage: Languages
-Language: Cobol
-> Building 'MortgageApplication/cobol/epsnbrvl.cbl'
-> Building 'MortgageApplication/cobol/epscmort.cbl'
-Task: Finish
-> Build ended at 20241213.032142.021
-> Duration of build : 00 min, 04 sec
-> Total files processed : 2
-> Build Status : CLEAN
-zBuilder.sh: [INFO] Copied build logs from /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/MortgageApplication/logs to /var/jenkins/workspace/nch_feature_74-test-zbuilder-cbs/logs. rc=0
-zBuilder.sh: [INFO] DBB Build Complete. rc=0
-
-```  
-
-</details>
-
-#### Script utility - dbbzBuilderUtils.sh
-
-The [dbbzBuilderUtils](utilities/dbbzBuilderUtils.sh) script is a core utility script providing the `computeBuildConfiguration()` method to compute additional zBuilder CLI options and parameters according to the branch naming conventions. For instance
-
-* `build lifecycle`, such as the `impact` zAppBuild build option,
-  * the baseline reference, `--baselineRef xxx`, where *xxx* is retrieved from the baselineReference.config file for integration branches, 
-* the configured topic branch build behavior (see parameter `featureBranchBuildBehaviour` in pipelineBackend.config), that can either be configured as
-  * `merge-base` (default) for cumulative builds that include all the changes added to the feature branch that flow to the integration branch. This setting automatically computes the merge-base commit, which defines the commit when the feature branch was forked.
-  * `incremental` for standard zBuilder `--impactBuild` behavior.
-  * `cumulative` for computing all the differences between the topic branch and the integration branch by passing the `--baselineRef`. 
-<!-- flag to produce test modules (`--debug` in zAppBuild) or modules improved for performance (production runtime modules). -->
-* the `mainBuildBranch` to configure feature branch pipelines to clone the corresponding DBB dependency metadata collections by generating a config.yaml that is passed into zBuilder.
 
 ## Packaging stage
 
@@ -859,6 +874,8 @@ wazideploy-generate.sh: [INFO] *************************************************
 This script invokes the Wazi Deploy Deploy (with the Python Translator) command to deploy the content of a provided package with a Deployment Plan.
 
 If the `publish` parameter defined in the pipelineBackend.config file is set to true, the script checks for the package input file that was automatically retrieved from wazideploy-generate.sh.
+
+If the optional `wdSharedEvidencesPath` setting is configured in `pipelineBackend.config`, a timestamped copy of the evidence file is stored centrally after a successful deployment. This is intended for use with IBM Developer for z/OS on VS Code MCP tooling to enable Wazi Deploy analytics.
 
 #### Invocation
 
